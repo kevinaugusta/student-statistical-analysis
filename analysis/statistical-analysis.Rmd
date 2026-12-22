@@ -1,0 +1,195 @@
+---
+title: "Student Statistical Analysis and Survey Reliability"
+output: html_document
+params:
+  use_demo_data: true
+  students_path: "../data/takehome-data_mahasiswa.csv"
+  survey_path: "../data/takehome-data_survei.csv"
+---
+
+This notebook adapts the original semester 2 Probability and Statistics coursework for a public portfolio. The default run uses newly generated demonstration data, not the confidential course records. To analyze the original dataset locally, supply authorized CSVs and set `use_demo_data: false`. Results shown in the separately published aggregate report were independently recomputed from the course data; they are not the results of the demonstration dataset.
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = TRUE, message = FALSE)
+required_packages <- c("readr", "ggplot2", "psych")
+missing_packages <- required_packages[!vapply(required_packages, requireNamespace, logical(1), quietly = TRUE)]
+if (length(missing_packages)) {
+  stop("Install the following packages first: ", paste(missing_packages, collapse = ", "))
+}
+library(readr)
+library(ggplot2)
+alpha_level <- 0.05
+numeric_cols <- c("IPK", "Jam_Belajar", "Waktu_Tempuh")
+categorical_cols <- c("Transportasi", "Fakultas", "Jenis_Kelamin")
+item_cols <- paste0("Pertanyaan_", 1:30)
+```
+
+## 1. Input data and variable types
+
+```{r input-data}
+if (params$use_demo_data) {
+  set.seed(240)
+  n <- 100L
+  students <- data.frame(
+    Transportasi = sample(c("Bus", "Motor", "Mobil", "Kereta", "Sepeda", "Jalan Kaki"), n, TRUE),
+    Fakultas = sample(c("MIPA", "Teknik", "Ekonomi dan Bisnis", "Hukum"), n, TRUE),
+    Jenis_Kelamin = sample(c("Laki-laki", "Perempuan"), n, TRUE),
+    Gaya_Hidup = sample(c("Aktif", "Sedang", "Santai"), n, TRUE),
+    Kepuasan_Kuliah = sample(c("Kurang", "Netral", "Puas", "Sangat Puas"), n, TRUE),
+    Makanan = sample(c("Masakan Rumah", "Kantin", "Restoran"), n, TRUE),
+    IPK = round(runif(n, min = 1, max = 4), 2),
+    Jam_Belajar = sample(1:40, n, TRUE),
+    Waktu_Tempuh = sample(5:120, n, TRUE)
+  )
+  survey <- as.data.frame(matrix(sample(1:5, 200 * 30, replace = TRUE), nrow = 200))
+  names(survey) <- item_cols
+  message("Using synthetic demonstration data. Results differ from course results.")
+} else {
+  students <- read_csv(params$students_path, show_col_types = FALSE)
+  survey <- read_csv(params$survey_path, show_col_types = FALSE)
+  message("Using private local inputs. Do not publish record-level outputs.")
+}
+pairs <- list(
+  c("Transportasi", "Gaya_Hidup"),
+  c("Jenis_Kelamin", "Kepuasan_Kuliah"),
+  c("Fakultas", "Makanan")
+)
+required_student_cols <- unique(c(numeric_cols, categorical_cols, unlist(pairs)))
+stopifnot(all(required_student_cols %in% names(students)), all(item_cols %in% names(survey)))
+stopifnot(all(vapply(students[numeric_cols], is.numeric, logical(1))))
+data.frame(Variable = c(numeric_cols, categorical_cols),
+           Type = c(rep("Numerical", 3), rep("Categorical (nominal)", 3)))
+```
+
+The original categorical variables are transportation, faculty, and gender (nominal). The numerical variables are GPA (IPK), study time, and travel time.
+
+## 2. Descriptive statistics and visualizations
+
+The mode function reports all tied modes rather than arbitrarily returning the first.
+
+```{r descriptive}
+all_modes <- function(x) {
+  x <- x[!is.na(x)]
+  if (!length(x)) return(numeric(0))
+  u <- sort(unique(x))
+  freq <- tabulate(match(x, u))
+  u[freq == max(freq)]
+}
+descriptive_results <- do.call(rbind, lapply(numeric_cols, function(v) {
+  x <- students[[v]]
+  data.frame(Variable = v, N = sum(!is.na(x)), Mean = mean(x, na.rm = TRUE),
+             Median = median(x, na.rm = TRUE), SD = sd(x, na.rm = TRUE),
+             Mode = paste(all_modes(x), collapse = ", "))
+}))
+knitr::kable(descriptive_results, digits = 4)
+```
+
+```{r categorical-charts, fig.width=8, fig.height=4}
+for (v in categorical_cols) {
+  count_df <- as.data.frame(table(students[[v]]))
+  names(count_df) <- c("Category", "Count")
+  print(ggplot(count_df, aes(x = reorder(Category, Count), y = Count)) +
+          geom_col(fill = "#277D97") +
+          geom_text(aes(label = Count), hjust = -0.15) +
+          coord_flip() +
+          expand_limits(y = max(count_df$Count) * 1.15) +
+          labs(title = paste("Distribution:", v), x = NULL, y = "Count") +
+          theme_minimal(base_size = 12))
+}
+```
+
+## 3. Inferential tests for categorical data
+
+### Goodness of fit
+
+The null hypothesis is equal category probabilities, not evidence of a relationship between two variables.
+
+```{r goodness-of-fit}
+goodness_results <- do.call(rbind, lapply(categorical_cols, function(v) {
+  counts <- table(students[[v]])
+  test <- chisq.test(counts)
+  data.frame(Variable = v, ChiSquare = unname(test$statistic),
+             df = unname(test$parameter), PValue = test$p.value,
+             MinExpected = min(test$expected))
+}))
+knitr::kable(goodness_results, digits = 5)
+```
+
+### Independence tests
+
+```{r independence-tests}
+independence_results <- do.call(rbind, lapply(pairs, function(pair) {
+  tab <- table(students[[pair[1]]], students[[pair[2]]])
+  test <- chisq.test(tab)
+  data.frame(Variables = paste(pair, collapse = " x "),
+             ChiSquare = unname(test$statistic), df = unname(test$parameter),
+             PValue = test$p.value, MinExpected = min(test$expected),
+             Below5 = sum(test$expected < 5), Cells = length(test$expected))
+}))
+knitr::kable(independence_results, digits = 5)
+```
+
+P-values above 0.05 indicate failure to reject the null hypothesis, not proof of equal probabilities or independence. Inspect the expected cell counts; when cells are sparse, the asymptotic chi-square approximation may be unreliable. Consider a planned category consolidation or Monte Carlo test.
+
+## 4. Probability distribution / normality analysis
+
+```{r normality}
+normality_results <- do.call(rbind, lapply(numeric_cols, function(v) {
+  x <- students[[v]]
+  x <- x[!is.na(x)]
+  result <- shapiro.test(x)
+  data.frame(Variable = v, N = length(x), W = unname(result$statistic),
+             PValue = result$p.value, RejectNormality = result$p.value < alpha_level)
+}))
+knitr::kable(normality_results, digits = 6)
+```
+
+```{r qq-plots, fig.width=6, fig.height=4}
+for (v in numeric_cols) {
+  x <- na.omit(students[[v]])
+  qqnorm(x, main = paste("Normal Q-Q plot:", v))
+  qqline(x, col = "#277D97", lwd = 2)
+}
+```
+
+The Q-Q plots are for local inspection only if the dataset is private; they are not published in the repository.
+
+## 5. Research instrument reliability
+
+All 30 survey items are selected by exact name: ID and any ancillary columns are excluded. Complete cases are used for consistency. No validated scoring key was supplied; the as-coded estimate therefore comes first. The original exploratory automatic key check is retained separately for comparison.
+
+```{r cronbach-alpha}
+items <- as.data.frame(survey[item_cols])
+stopifnot(all(vapply(items, is.numeric, logical(1))))
+items <- items[complete.cases(items), , drop = FALSE]
+stopifnot(ncol(items) == 30L, nrow(items) >= 2L)
+stopifnot(all(vapply(items, function(z) isTRUE(var(z) > 0), logical(1))))
+stopifnot(var(rowSums(items)) > 0)
+# Raw alpha on items as coded. The formula agrees with the unstandardized
+# coefficient for complete data (no empirical reverse-keying).
+k <- ncol(items)
+raw_alpha <- k / (k - 1) * (1 - sum(vapply(items, var, numeric(1))) / var(rowSums(items)))
+# Exploratory data-driven key check was used in the original coursework.
+# It is NOT a substitute for a validated instrument scoring key.
+exploratory_alpha <- psych::alpha(items, check.keys = TRUE)$total$raw_alpha
+data.frame(Method = c("Raw alpha (as coded)", "Exploratory auto-keyed alpha"),
+           Coefficient = c(raw_alpha, exploratory_alpha))
+```
+
+### Split-half reliability (Spearman-Brown)
+
+```{r split-half}
+# Corrected: use questions 1-15 and 16-30, not raw data-frame positions.
+half1 <- rowSums(items[paste0("Pertanyaan_", 1:15)])
+half2 <- rowSums(items[paste0("Pertanyaan_", 16:30)])
+r_halves <- cor(half1, half2, method = "pearson")
+spearman_brown <- 2 * r_halves / (1 + r_halves)
+data.frame(CompleteCases = nrow(items), HalfCorrelation = r_halves,
+           SpearmanBrown = spearman_brown)
+```
+
+A negative or low reliability coefficient indicates weak or inconsistent item relationships for this scoring and split. It is not sufficient evidence of a reliable instrument. Review construct definitions, item wording and a validated scoring key before drawing substantive conclusions.
+
+## Reproducibility note
+
+The public notebook includes synthetic demonstration inputs and no original data. The raw source code, which was originally an academic R Markdown submission, was refactored to use configurable input paths, unique chunks, explicit survey item selection, and cautious statistical interpretation. The refactored notebook has not been knitted in R because R was unavailable during portfolio preparation. Published aggregate figures were independently recomputed using Python (pandas, NumPy and SciPy) on the original private course CSVs.

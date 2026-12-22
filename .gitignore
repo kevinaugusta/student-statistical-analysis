@@ -53,3 +53,13 @@ rsconnect/
 src/*.o
 src/*.so
 src/*.dll
+
+# Private coursework input and local outputs
+/data/*.csv
+/data/*.rds
+/analysis/*.html
+/analysis/*.pdf
+/analysis/*_files/
+/analysis/*_cache/
+.RData
+.Rhistory

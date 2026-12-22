@@ -1,0 +1,17 @@
+variable,category,count
+Transportasi,"Jalan Kaki",21
+Transportasi,"Motor",19
+Transportasi,"Bus",18
+Transportasi,"Sepeda",16
+Transportasi,"Mobil",15
+Transportasi,"Kereta",11
+Fakultas,"Ilmu Sosial dan Politik",17
+Fakultas,"MIPA",16
+Fakultas,"Pertanian",14
+Fakultas,"Ekonomi dan Bisnis",13
+Fakultas,"Ilmu Budaya",13
+Fakultas,"Kedokteran",10
+Fakultas,"Teknik",9
+Fakultas,"Hukum",8
+Jenis_Kelamin,"Laki-laki",51
+Jenis_Kelamin,"Perempuan",49
